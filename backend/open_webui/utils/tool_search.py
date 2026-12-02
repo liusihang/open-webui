@@ -70,6 +70,14 @@ def select_deferred_tools(tools_dict: dict[str, dict], config: dict) -> list[str
     )
 
 
+def get_provider_tool_specs(tools_dict: dict[str, dict], deferred: set[str]) -> list[dict]:
+    return [
+        {'type': 'function', 'function': tool.get('spec', {})}
+        for name, tool in tools_dict.items()
+        if name not in deferred and (not tool.get('hidden') or tool.get('expose_to_model'))
+    ]
+
+
 def build_deferred_tools_listing(tools_dict: dict[str, dict], deferred: list[str]) -> str:
     """One line per deferred tool, in sorted order so the prompt stays identical while the set is unchanged."""
     lines = []
@@ -122,7 +130,9 @@ async def apply_tool_search(
     )
     tools_dict[SEARCH_TOOL_NAME] = {
         'tool_id': f'builtin:{SEARCH_TOOL_NAME}',
+        # The model needs the discovery schema; the UI can hide the call.
         'hidden': True,
+        'expose_to_model': True,
         'callable': await get_async_tool_function_and_apply_extra_params(
             search_tools,
             {**(extra_params or {}), '__metadata__': metadata},
@@ -135,6 +145,7 @@ async def apply_tool_search(
     tools_dict[CALL_TOOL_NAME] = {
         'tool_id': f'builtin:{CALL_TOOL_NAME}',
         'hidden': True,
+        'expose_to_model': True,
         'type': 'builtin',
         'spec': {
             'name': CALL_TOOL_NAME,
