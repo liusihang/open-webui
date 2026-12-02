@@ -189,7 +189,12 @@ from open_webui.utils.tool_calling import (
     split_tool_calls,
     tool_repetition_error,
 )
-from open_webui.utils.tool_search import apply_tool_search, resolve_tool_call, split_tool_call_batches
+from open_webui.utils.tool_search import (
+    apply_tool_search,
+    get_provider_tool_specs,
+    resolve_tool_call,
+    split_tool_call_batches,
+)
 from open_webui.utils.tools import (
     TOOL_USAGE_PROMPT,
     connect_mcp_server,
@@ -3360,12 +3365,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                     form_data['messages'], (await get_tool_permissions_auto_config())['prompt'] if approval else None
                 )
 
-                # If the function calling is native, then call the tools function calling handler
-                form_data['tools'] = [
-                    {'type': 'function', 'function': tool.get('spec', {})}
-                    for name, tool in tools_dict.items()
-                    if name not in deferred and not tool.get('hidden')
-                ]
+                form_data['tools'] = get_provider_tool_specs(tools_dict, deferred)
                 if inlet_filter_tools:
                     form_data['tools'].extend(inlet_filter_tools)
             else:

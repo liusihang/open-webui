@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-from open_webui.tools import builtin
 from open_webui.utils import middleware, tool_search
+from open_webui.utils.tool_calling import set_tool_call_metadata
 
 PROFILE = Path(__file__).resolve().parents[2] / 'docs/config/knowledge-tool-search.json'
 RESIDENT_KNOWLEDGE = {'search_knowledge_files', 'grep_knowledge_files', 'query_knowledge_files', 'view_knowledge_file'}
@@ -37,7 +37,8 @@ def tools_fixture():
 @pytest.mark.asyncio
 async def test_discovery_hides_aliases_and_does_not_change_provider_definitions(monkeypatch):
     profile = json.loads(PROFILE.read_text())
-    config = {key.rsplit('.', 1)[-1]: value for key, value in profile.items() if not key.endswith('.enable')}
+    config = {'list_tools': True}
+    config.update({key.rsplit('.', 1)[-1]: value for key, value in profile.items() if not key.endswith('.enable')})
     monkeypatch.setattr(tool_search, 'get_tool_search_config', AsyncMock(return_value=config))
     tools = tools_fixture()
     metadata = {'tools': tools}
@@ -46,14 +47,15 @@ async def test_discovery_hides_aliases_and_does_not_change_provider_definitions(
     assert deferred == {'search_knowledge_bases'}
     assert 'view_file' not in body['messages'][0]['content']
 
-    def provider_specs():
-        return [tool['spec'] for name, tool in tools.items() if name not in deferred and not tool.get('hidden')]
-
-    original_specs = copy.deepcopy(provider_specs())
+    original_specs = copy.deepcopy(tool_search.get_provider_tool_specs(tools, deferred))
     discovered = json.loads(await tools['search_tools']['callable'](query='search_knowledge_bases'))
     assert [tool['name'] for tool in discovered['tools']] == ['search_knowledge_bases']
-    assert provider_specs() == original_specs
-    assert {spec['name'] for spec in original_specs} == RESIDENT_KNOWLEDGE | {'search_tools', 'call_tool'}
+    assert tool_search.get_provider_tool_specs(tools, deferred) == original_specs
+    assert {spec['function']['name'] for spec in original_specs} == RESIDENT_KNOWLEDGE | {'search_tools', 'call_tool'}
+    for name in ('search_tools', 'call_tool'):
+        item = {'type': 'function_call', 'name': name}
+        set_tool_call_metadata(item, tools)
+        assert item['hidden'] is True
     assert 'callable' not in tools['call_tool']  # Only target resolution may execute a tool.
 
     for approved in (False, True):
@@ -110,5 +112,6 @@ async def test_disabled_tool_search_keeps_canonical_schemas_without_dispatchers(
     monkeypatch.setattr(tool_search, 'get_tool_search_config', AsyncMock(return_value=None))
     body = {'messages': [{'role': 'user', 'content': 'Question'}]}
     assert await tool_search.apply_tool_search(body, {'tools': tools}, tools) == set()
-    assert set(tools) - {'view_file'} == RESIDENT_KNOWLEDGE | {'search_knowledge_bases'}
-    assert 'search_tools' not in tools and 'call_tool' not in tools
+    assert {spec['function']['name'] for spec in tool_search.get_provider_tool_specs(tools, set())} == (
+        RESIDENT_KNOWLEDGE | {'search_knowledge_bases'}
+    )
