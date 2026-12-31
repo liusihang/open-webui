@@ -5,6 +5,7 @@ import copy
 import inspect
 import json
 import re
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -143,7 +144,10 @@ class LegacyDispatchTests(unittest.IsolatedAsyncioTestCase):
         scope = {
             'ast': ast,
             'JSONCodec': SimpleNamespace(loads=json.loads, dumps=json.dumps),
-            'resolve_tool_call': lambda *_: None,
+            'time': time,
+            'prepare_tool_call': lambda *args, **kwargs: None,
+            'requires_tool_approval': AsyncMock(return_value=False),
+            '_is_tool_result_error': lambda result: 'error' in result,
             'is_saved_chat_id': lambda _: True,
             'get_updated_tool_function': AsyncMock(side_effect=lambda function, extra_params: function),
         }
@@ -171,7 +175,7 @@ class LegacyDispatchTests(unittest.IsolatedAsyncioTestCase):
                 {},
                 metadata,
                 None,
-                {'function': {'name': 'search_web', 'arguments': json.dumps(arguments)}},
+                {'name': 'search_web', 'arguments': json.dumps(arguments)},
             )
         self.assertEqual(params, arguments)
         self.assertEqual(request_builder.call_args.args[1], arguments['commands'])
